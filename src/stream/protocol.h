@@ -24,6 +24,9 @@ QString pairingSymbols(int code);
 QString pairingNames(int code);
 
 struct RecoveryPolicy {
+    // The GamePad link loses packets without telling us, and only an IDR repairs a damaged block.
+    // One at least this often bounds how long the damage stays on screen.
+    static constexpr int KeyframeInterval = 300; // pictures, about 5 s
     bool idr = true;
     std::int64_t lastIdr = -1, pendingIdr = -1;
     // How many requests arrived, how many IDRs answered one, and how many requests were cleared
@@ -44,7 +47,8 @@ struct RecoveryPolicy {
     }
     bool chooseIdr(std::uint32_t sequence, bool gap)
     {
-        if (pendingIdr >= 0 || (!idr && !gap))
+        const bool due = lastIdr >= 0 && std::int64_t(sequence) - lastIdr >= KeyframeInterval;
+        if (pendingIdr >= 0 || (!idr && !gap && !due))
             return false;
         pendingIdr = sequence;
         idr = false;

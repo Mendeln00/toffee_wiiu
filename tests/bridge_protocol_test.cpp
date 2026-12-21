@@ -228,6 +228,26 @@ void recoveryCounters()
     policy.submitted(2);
     CHECK(policy.requests == 3 && policy.answered == 1 && policy.dropped == 1);
 }
+
+// Nothing tells us that a packet was lost over the air, so an IDR has to come by itself.
+void periodicKeyframe()
+{
+    constexpr std::uint32_t Interval = stream::RecoveryPolicy::KeyframeInterval;
+    stream::RecoveryPolicy policy;
+    CHECK(policy.chooseIdr(0, false));
+    CHECK(!policy.chooseIdr(Interval, false)); // not while the last one is on its way
+    policy.submitted(0);
+    CHECK(!policy.chooseIdr(Interval - 1, false));
+    CHECK(policy.chooseIdr(Interval, false));
+    policy.submitted(Interval);
+    CHECK(policy.answered == 0);
+
+    policy.request(); // any other IDR starts the interval again
+    CHECK(policy.chooseIdr(Interval + 10, false));
+    policy.submitted(Interval + 10);
+    CHECK(!policy.chooseIdr(2 * Interval, false));
+    CHECK(policy.chooseIdr(2 * Interval + 10, false));
+}
 } // namespace
 
 int main()
@@ -243,6 +263,7 @@ int main()
     firmwareParser();
     pictureRing();
     recoveryCounters();
+    periodicKeyframe();
     if (test::failures)
     {
         std::fprintf(stderr, "%d check(s) failed\n", test::failures);
