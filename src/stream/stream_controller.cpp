@@ -151,14 +151,16 @@ QString StreamController::metricsLine(quint64 frames, quint64 bytes, qint64 us, 
         return "No frames sent";
     const double seconds = std::max(0.001, us / 1000000.0);
     return QString("%1 fps · %2 Mbit/s · %3 frames · ACK max %4 ms · encode max %5 ms · %6 "
-                   "recovery requests · QP %7")
+                   "recovery requests · QP %7 · %8 answered by an IDR · %9 dropped")
         .arg(frames / seconds, 0, 'f', 1)
         .arg(bytes * 8 / seconds / 1000000, 0, 'f', 2)
         .arg(stats_.totalFrames)
         .arg(ackMs, 0, 'f', 1)
         .arg(encodeMs, 0, 'f', 1)
         .arg(link_.feedback().requests)
-        .arg(pictureSize_.qp());
+        .arg(pictureSize_.qp())
+        .arg(link_.feedback().answered)
+        .arg(link_.feedback().dropped);
 }
 
 namespace stream {

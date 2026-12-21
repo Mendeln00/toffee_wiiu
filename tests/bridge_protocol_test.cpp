@@ -4,6 +4,7 @@
 #include "picture_ring.h"   // firmware/src/transport
 #include "record_parser.h" // firmware/src/transport
 #include "stream/bridge_decoder.h"
+#include "stream/protocol.h"
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -207,6 +208,26 @@ void pictureRing()
         CHECK(picture_ring_place(&ring, 10) == long(10 * i));
     CHECK(picture_ring_place(&ring, 1) == -1);
 }
+
+// Which IDRs answer a request of the GamePad, and which requests never get one.
+void recoveryCounters()
+{
+    stream::RecoveryPolicy policy;
+    CHECK(policy.chooseIdr(0, false)); // the first picture is always an IDR
+    policy.submitted(0);
+    CHECK(policy.answered == 0);
+
+    policy.request();
+    policy.request(); // two requests before the next picture share one IDR
+    CHECK(policy.chooseIdr(1, false));
+    policy.submitted(1);
+    CHECK(policy.requests == 2 && policy.answered == 1 && policy.dropped == 0);
+
+    CHECK(policy.chooseIdr(2, true)); // an idle gap, not a request
+    policy.request();                 // arrives while that IDR is on its way
+    policy.submitted(2);
+    CHECK(policy.requests == 3 && policy.answered == 1 && policy.dropped == 1);
+}
 } // namespace
 
 int main()
@@ -221,6 +242,7 @@ int main()
     impossibleHeadersAreText();
     firmwareParser();
     pictureRing();
+    recoveryCounters();
     if (test::failures)
     {
         std::fprintf(stderr, "%d check(s) failed\n", test::failures);

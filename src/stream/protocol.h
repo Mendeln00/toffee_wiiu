@@ -26,15 +26,20 @@ QString pairingNames(int code);
 struct RecoveryPolicy {
     bool idr = true;
     std::int64_t lastIdr = -1, pendingIdr = -1;
-    std::uint64_t requests = 0;
+    // How many requests arrived, how many IDRs answered one, and how many requests were cleared
+    // without an IDR of their own.
+    std::uint64_t requests = 0, answered = 0, dropped = 0;
+    bool openRequest = false;
     void reset()
     {
         idr = true;
         lastIdr = pendingIdr = -1;
+        openRequest = false;
     }
     void request()
     {
         idr = true;
+        openRequest = true;
         ++requests;
     }
     bool chooseIdr(std::uint32_t sequence, bool gap)
@@ -43,6 +48,8 @@ struct RecoveryPolicy {
             return false;
         pendingIdr = sequence;
         idr = false;
+        answered += openRequest;
+        openRequest = false;
         return true;
     }
     void submitted(std::int64_t sequence)
@@ -54,6 +61,8 @@ struct RecoveryPolicy {
         {
             pendingIdr = -1;
             idr = false;
+            dropped += openRequest;
+            openRequest = false;
         }
     }
     void completedThrough(std::int64_t sequence)

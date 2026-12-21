@@ -88,7 +88,7 @@ void StreamController::startStream()
                              .arg(capture_.paused())
                              .arg(toffee::video::FRAME_PERIOD_US)
                              .toUtf8());
-    link_.feedback().requests = 0;
+    link_.feedback().requests = link_.feedback().answered = link_.feedback().dropped = 0;
     startedAt_ = lastNotify_ = stats_.current.startUs = elapsedUs();
     status_ = "Starting encoder";
     note(status_);
