@@ -114,7 +114,7 @@ add_custom_target(dist ALL
 enable_testing()
 add_executable(protocol_test EXCLUDE_FROM_ALL tests/bridge_protocol_test.cpp src/stream/bridge_decoder.cpp)
 target_compile_features(protocol_test PRIVATE cxx_std_17)
-target_include_directories(protocol_test PRIVATE src firmware/src/transport)
+target_include_directories(protocol_test PRIVATE src firmware/src/transport firmware/src/video)
 target_compile_options(protocol_test PRIVATE ${TOFFEE_WARNINGS})
 target_link_libraries(protocol_test PRIVATE Qt6::Core)
 set_target_properties(protocol_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)

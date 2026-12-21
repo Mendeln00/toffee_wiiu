@@ -60,7 +60,9 @@ static inline video_recovery_effect_t video_recovery_effect(video_recovery_event
     switch (event)
     {
     case VIDEO_BEGIN_IDR:
-        return (video_recovery_effect_t){-1, 0, 1};
+        // A PC picture takes a while to go out. need_idr stays set until then, so that a request
+        // arriving meanwhile counts as pending instead of asking for a second IDR.
+        return (video_recovery_effect_t){-1, (int8_t)(pc ? -1 : 0), 1};
     case VIDEO_SUBMITTED_IDR:
         return (video_recovery_effect_t){1, (int8_t)(pc ? 0 : -1), -1};
     case VIDEO_SUBMITTED_P:

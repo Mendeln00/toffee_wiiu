@@ -26,9 +26,8 @@ QString pairingNames(int code);
 struct RecoveryPolicy {
     bool idr = true;
     std::int64_t lastIdr = -1, pendingIdr = -1;
-    // How many requests arrived, how many IDRs answered one, and how many requests were cleared
-    // without an IDR of their own.
-    std::uint64_t requests = 0, answered = 0, dropped = 0;
+    // How many requests arrived, and how many IDRs answered one.
+    std::uint64_t requests = 0, answered = 0;
     bool openRequest = false;
     void reset()
     {
@@ -57,13 +56,9 @@ struct RecoveryPolicy {
         if (sequence <= lastIdr)
             return;
         lastIdr = sequence;
-        if (pendingIdr < 0 || sequence >= pendingIdr)
-        {
+        // chooseIdr() cleared the wish this IDR answers. One raised since then still stands.
+        if (sequence >= pendingIdr)
             pendingIdr = -1;
-            idr = false;
-            dropped += openRequest;
-            openRequest = false;
-        }
     }
     void completedThrough(std::int64_t sequence)
     {

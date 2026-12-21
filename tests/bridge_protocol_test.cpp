@@ -5,6 +5,10 @@
 #include "record_parser.h" // firmware/src/transport
 #include "stream/bridge_decoder.h"
 #include "stream/protocol.h"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic" // compound literals, written for the firmware's C
+#include "video_policy.h" // firmware/src/video
+#pragma GCC diagnostic pop
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -209,7 +213,7 @@ void pictureRing()
     CHECK(picture_ring_place(&ring, 1) == -1);
 }
 
-// Which IDRs answer a request of the GamePad, and which requests never get one.
+// Which IDRs answer a request of the GamePad. Every request gets one.
 void recoveryCounters()
 {
     stream::RecoveryPolicy policy;
@@ -221,12 +225,27 @@ void recoveryCounters()
     policy.request(); // two requests before the next picture share one IDR
     CHECK(policy.chooseIdr(1, false));
     policy.submitted(1);
-    CHECK(policy.requests == 2 && policy.answered == 1 && policy.dropped == 0);
+    CHECK(policy.requests == 2 && policy.answered == 1);
+    CHECK(!policy.chooseIdr(2, false));
 
     CHECK(policy.chooseIdr(2, true)); // an idle gap, not a request
     policy.request();                 // arrives while that IDR is on its way
+    CHECK(!policy.chooseIdr(3, false)); // one IDR at a time
     policy.submitted(2);
-    CHECK(policy.requests == 3 && policy.answered == 1 && policy.dropped == 1);
+    CHECK(policy.chooseIdr(4, false)); // that IDR was chosen before the request, so it needs its own
+    CHECK(policy.requests == 3 && policy.answered == 2);
+}
+
+// The bridge: a request that arrives while an IDR goes out over the air counts as pending.
+void bridgeKeepsRequestPending()
+{
+    const auto beginPc = video_recovery_effect(VIDEO_BEGIN_IDR, true);
+    CHECK(beginPc.need_idr == -1 && beginPc.recovering == 1 && beginPc.started == -1);
+    CHECK(video_recovery_effect(VIDEO_SUBMITTED_IDR, true).need_idr == 0);
+    CHECK(video_recovery_effect(VIDEO_LOCAL_FAILURE, true).need_idr == 1);
+    // Standby restarts its clip on a request, so it still clears the wish when the IDR begins.
+    CHECK(video_recovery_effect(VIDEO_BEGIN_IDR, false).need_idr == 0);
+    CHECK(video_recovery_effect(VIDEO_SUBMITTED_IDR, false).need_idr == -1);
 }
 } // namespace
 
@@ -243,6 +262,7 @@ int main()
     firmwareParser();
     pictureRing();
     recoveryCounters();
+    bridgeKeepsRequestPending();
     if (test::failures)
     {
         std::fprintf(stderr, "%d check(s) failed\n", test::failures);
