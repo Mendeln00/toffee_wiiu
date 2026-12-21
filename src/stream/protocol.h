@@ -24,6 +24,8 @@ QString pairingSymbols(int code);
 QString pairingNames(int code);
 
 struct RecoveryPolicy {
+    // Diagnosis: the encoder changes its settings at an IDR, once every so many pictures.
+    static constexpr std::int64_t PhaseLength = 2400;
     bool idr = true;
     std::int64_t lastIdr = -1, pendingIdr = -1;
     // How many requests arrived, how many IDRs answered one, and how many requests were cleared
@@ -44,7 +46,8 @@ struct RecoveryPolicy {
     }
     bool chooseIdr(std::uint32_t sequence, bool gap)
     {
-        if (pendingIdr >= 0 || (!idr && !gap))
+        const bool phaseEnds = lastIdr >= 0 && sequence / PhaseLength != lastIdr / PhaseLength;
+        if (pendingIdr >= 0 || (!idr && !gap && !phaseEnds))
             return false;
         pendingIdr = sequence;
         idr = false;

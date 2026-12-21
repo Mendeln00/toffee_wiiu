@@ -9,6 +9,29 @@
 #include <fcntl.h>
 #include <io.h>
 
+namespace {
+// Diagnosis: the encoder changes one setting every PhaseLength pictures, always at an IDR, and shows
+// the phase as white squares in the top left corner. The phase in which damage builds up names what
+// the GamePad decodes differently.
+//   1 square: as before   2 squares: no intra 4x4   3 squares: every picture at QP 32, like the console
+constexpr unsigned PhaseLength = 2400, Phases = 3;
+
+void drawPhase(std::vector<uint8_t>& pixels, unsigned phase)
+{
+    for (unsigned n = 0; n < Phases; ++n)
+        for (unsigned y = 16; y < 48; ++y)
+            for (unsigned x = 0; x < 32; ++x)
+            {
+                const unsigned column = 24 + n * 32 + x;
+                const bool square = n <= phase && x >= 6 && x < 26 && y >= 22 && y < 42;
+                pixels[y * toffee::video::WIDTH + column] = square ? 235 : 16;
+                const unsigned chroma = y / 2 * toffee::video::CHROMA_WIDTH + column / 2;
+                pixels[toffee::video::U_OFFSET + chroma] = 128;
+                pixels[toffee::video::V_OFFSET + chroma] = 128;
+            }
+}
+}
+
 int main()
 {
     _setmode(_fileno(stdin), _O_BINARY);
@@ -29,7 +52,7 @@ int main()
                        std::chrono::steady_clock::now().time_since_epoch())
                 .count();
         };
-        unsigned sequence = 0;
+        unsigned sequence = 0, pictures = 0, phase = 0;
         const char* preset = std::getenv("TOFFEE_ENCODER_PRESET");
         if (!preset || !*preset)
             preset = ToffeeEncoder::DefaultPreset;
@@ -62,7 +85,16 @@ int main()
                 throw std::runtime_error("Truncated live input");
             const auto read_done = trace ? now() : 0;
             ToffeeEncoder::Metrics metrics;
-            auto record = encoder.encode(pixels, flag & 1, pictureQp, trace ? &metrics : nullptr);
+            // The host asks for an IDR at each boundary, see RecoveryPolicy.
+            const unsigned wanted = (pictures++ + 60) / PhaseLength % Phases;
+            if ((flag & 1) && wanted != phase)
+            {
+                phase = wanted;
+                encoder.setIntra4x4(phase != 1);
+                encoder.qpForIdrToo = phase == 2;
+            }
+            drawPhase(pixels, phase);
+            auto record = encoder.encode(pixels, flag & 1, phase == 2 ? 32 : pictureQp, trace ? &metrics : nullptr);
             const auto encode_done = trace ? now() : 0;
             uint8_t size[4];
             for (unsigned s = 0; s < 4; ++s)

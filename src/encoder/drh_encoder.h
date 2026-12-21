@@ -82,6 +82,17 @@ class ToffeeEncoder {
     ~ToffeeEncoder() { x264_encoder_close(encoder); }
     ToffeeEncoder(const ToffeeEncoder&) = delete;
     ToffeeEncoder& operator=(const ToffeeEncoder&) = delete;
+    void setIntra4x4(bool enabled)
+    {
+        x264_param_t p;
+        x264_encoder_parameters(encoder, &p);
+        const unsigned flag = X264_ANALYSE_I4x4;
+        p.analyse.intra = enabled ? p.analyse.intra | flag : p.analyse.intra & ~flag;
+        p.analyse.inter = enabled ? p.analyse.inter | flag : p.analyse.inter & ~flag;
+        if (x264_encoder_reconfig(encoder, &p) < 0)
+            throw std::runtime_error("drc-x264 rejected the new settings");
+    }
+    bool qpForIdrToo = false;
     std::vector<uint8_t> encode(std::vector<uint8_t>& pixels, bool idr, int qp = 0,
                                 Metrics* metrics = nullptr)
     {
@@ -99,7 +110,7 @@ class ToffeeEncoder {
         input.img.plane[1] = pixels.data() + toffee::video::U_OFFSET;
         input.img.plane[2] = pixels.data() + toffee::video::V_OFFSET;
         input.i_type = idr ? X264_TYPE_IDR : X264_TYPE_P;
-        if (qp > 0 && !idr)
+        if (qp > 0 && (!idr || qpForIdrToo))
             input.i_qpplus1 = qp + 1;
         input.i_pts = number++;
         x264_nal_t* nals;
@@ -127,7 +138,7 @@ class ToffeeEncoder {
         }
         // A sudden full-screen change at a low QP can outgrow a record
         if (!idr && (oversized || total > MAX_USB_PAYLOAD))
-            return encode(pixels, true, 0, metrics);
+            return encode(pixels, true, qpForIdrToo ? qp : 0, metrics);
         record.push_back(frame.idr);
         u32(DRH_CHUNK_COUNT);
         // Callback views remain mutable during CABAC carry.  copy after Encode.
