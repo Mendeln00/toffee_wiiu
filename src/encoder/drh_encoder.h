@@ -40,6 +40,7 @@ class ToffeeEncoder {
 
   public:
     static constexpr const char* DefaultPreset = "veryfast";
+    static constexpr int RefreshCycle = 300; // pictures, about 5 s
     struct Metrics {
         int64_t x264_us = 0;
     };
@@ -53,7 +54,12 @@ class ToffeeEncoder {
         p.i_height = toffee::video::HEIGHT;
         p.i_csp = X264_CSP_I420;
         p.analyse.inter &= ~X264_ANALYSE_PSUB16x16;
-        p.i_keyint_max = X264_KEYINT_MAX_INFINITE;
+        // The link to the GamePad loses packets without telling us, and a damaged block stays until
+        // something redraws it. A column of intra macroblocks crosses the picture once per cycle,
+        // so every block is redrawn without a large IDR. Constrained intra keeps the refreshed
+        // columns from predicting from blocks that may still be damaged.
+        p.b_intra_refresh = 1;
+        p.i_keyint_max = RefreshCycle;
         p.i_scenecut_threshold = -1;
         p.b_cabac = 1;
         p.b_interlaced = 0;
