@@ -187,7 +187,10 @@ void StreamController::tick()
         ++stats_.creditWaitTicks;
         return;
     }
-    const bool idr = link_.feedback().chooseIdr(sequence_, now - lastWrite_ > IdleRefreshUs);
+    // Diagnosis: once the encoder records and repeats, the GamePad's requests go unanswered, so that
+    // every repetition runs undisturbed. See Live in live_encoder.cpp.
+    const bool gap = now - lastWrite_ > IdleRefreshUs;
+    const bool idr = sequence_ < 3540 ? link_.feedback().chooseIdr(sequence_, gap) : gap;
     if (pacingTrace_.enabled())
         pacingTrace_.add(
             QString("event=submit at_us=%1 seq=%2 serial=%3 published_us=%4 prepare_id=%5 "
