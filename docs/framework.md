@@ -84,9 +84,20 @@ toffee-cli stream --window "Cemu" --dsu
 ### Output and exit codes
 
 With `--json`, every line is an object with an `event` (`connecting`, `ready`, `waiting`,
-`streaming`, `status`, `input`, `dsu`, `pair`, `pairing`, `paired`, `stopped`) and a `message`.
-`status` also carries `streaming`, `ready` and `dsuClients`; `input` carries `buttons`, `axes`,
-`accel`, `gyro`, `touch`, `touchX` and `touchY`. `pairing` comes whenever the bridge waits for a new
+`streaming`, `status`, `input`, `powerButton`, `dsu`, `pair`, `pairing`, `paired`, `stopped`) and a
+`message`. `status` also carries `streaming`, `ready` and `dsuClients`; `input` carries `buttons`,
+`axes`, `accel`, `gyro`, `touch`, `touchX` and `touchY`. While the GamePad is on, both also carry:
+
+| Field | Meaning |
+| --- | --- |
+| `battery` | 1 (nearly empty) to 6 (full), or 0 if unknown. The GamePad gives no level while it charges. |
+| `batteryRaw` | The report's own battery byte. Its scale is not documented. |
+| `pluggedIn`, `charging` | The charger is connected; the battery is being charged. |
+| `headphones` | Headphones are plugged in. |
+| `volume` | The volume slider, 0 to 255. |
+
+`powerButton` comes when the GamePad's power button goes down or up, with `pressed`. The press that
+switches the GamePad on does not count. `pairing` comes whenever the bridge waits for a new
 GamePad, with the symbols to enter as `code` (for example `"spade heart diamond club"`).
 
 | Code | Meaning |
@@ -120,6 +131,8 @@ How the GamePad appears:
   you is positive pitch, turning clockwise like a steering wheel positive yaw, and turning an upright
   GamePad to the right negative roll. (Elsewhere in Toffee, `toffee-cli input` and the Inputs page
   show the GamePad's own order, where flat reads -1 on z.)
+- The battery is the GamePad's own level: 6 is full, 5 high, 4 medium, and 3 or less low. Plugged
+  in, it is charging or charged.
 - Stick positions are sent without Toffee's local dead zone. The DSU client can apply its own dead
   zone and calibration to the raw stick range.
 
