@@ -1,0 +1,22 @@
+message(STATUS "Toffee version ${TOFFEE_VERSION_STRING}")
+
+set(TOFFEE_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+configure_file(src/app/config.h.in "${TOFFEE_GENERATED_DIR}/app/config.h" @ONLY)
+
+function(toffee_add_windows_resource target description file_name)
+    set(TOFFEE_RC_DESCRIPTION "${description}")
+    set(TOFFEE_RC_FILE_NAME "${file_name}")
+    set(TOFFEE_RC_ICON "${PROJECT_SOURCE_DIR}/assets/toffee.ico")
+    set(TOFFEE_RC_ENCODER "")
+    if(TARGET encoder)
+        set(TOFFEE_RC_ENCODER "101 RCDATA \"${TOFFEE_ENCODER_EXE}\"")
+    endif()
+    set(_rc "${CMAKE_CURRENT_BINARY_DIR}/${target}.rc")
+    configure_file("${PROJECT_SOURCE_DIR}/cmake/windows.rc.in" "${_rc}" @ONLY)
+    target_sources(${target} PRIVATE "${_rc}")
+    if(TARGET encoder)
+        # Re-embed the encoder whenever it is rebuilt.
+        set_source_files_properties("${_rc}" PROPERTIES OBJECT_DEPENDS "${TOFFEE_ENCODER_EXE}")
+    endif()
+    set_property(SOURCE "${_rc}" APPEND PROPERTY OBJECT_DEPENDS "${TOFFEE_RC_ICON}")
+endfunction()
