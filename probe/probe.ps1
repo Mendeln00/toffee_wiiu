@@ -24,7 +24,7 @@ foreach ($line in $Undecided | Where-Object { "$_".Trim() }) {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $source)) { throw "$change has no $test." }
     $tests[$change] = $source -replace '\\', '/'
 }
-if ($tests.Count -eq 0) { return }
+if ($tests.Count -eq 0) { exit 0 }
 
 # Toffee embeds its firmware into the app. The tests need neither, so empty files stand in.
 $firmware = Join-Path $BuildPath 'firmware'
@@ -62,3 +62,5 @@ foreach ($change in $tests.Keys) {
         default { throw "The test of $change ended with $LASTEXITCODE instead of a result." }
     }
 }
+# GitHub ends a step with the last exit code, and a failing test is an answer here.
+exit 0
