@@ -1,0 +1,289 @@
+name: Lichii build
+
+# Once a day: puts the changes of stack.txt on top of the newest Toffee release and publishes the result
+# as a pre-release of this fork, if anything has changed since the last one. How it works: README.md.
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if nothing has changed.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lichii-build
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: Gavwalsh15/toffee_wiiu
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  check:
+    name: Look for changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      key: ${{ steps.plan.outputs.key }}
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous }}
+      build: ${{ steps.plan.outputs.build }}
+      undecided: ${{ steps.plan.outputs.undecided }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          path: lichii-build
+      - name: Test the scripts
+        run: lichii-build/test/stack_test.sh
+      - name: Compare with the last build
+        id: plan
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          git init --quiet .
+          base=$(gh release view --repo "$UPSTREAM" --json tagName --jq .tagName)
+          lichii-build/stack.sh fetch "$base"
+          key=$(lichii-build/stack.sh key)
+          # Builds count up per release: v0.2.2-lichii.1, v0.2.2-lichii.2, ...
+          builds=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName')
+          last=$(grep -F "$base-lichii." <<< "$builds" | sed 's/.*\.//' | sort -n | tail -1 || true)
+          previous=$(grep -F -- '-lichii.' <<< "$builds" | sort -V | tail -1 || true)
+          build=true
+          if [[ -n $previous && $FORCE != true ]] &&
+              gh release view "$previous" --repo "$GITHUB_REPOSITORY" --json body --jq .body | grep -qF "Build key: $key"; then
+            build=false
+          fi
+          {
+            echo "base=$base"
+            echo "key=$key"
+            echo "version=$base-lichii.$((${last:-0} + 1))"
+            echo "previous=$previous"
+            echo "build=$build"
+            echo 'undecided<<END'
+            lichii-build/stack.sh undecided
+            echo END
+          } | tee -a "$GITHUB_OUTPUT"
+          if [[ $build == false ]]; then echo "Nothing has changed since $previous." >> "$GITHUB_STEP_SUMMARY"; fi
+
+  probe:
+    name: Ask the plain release
+    needs: check
+    if: needs.check.outputs.build == 'true' && needs.check.outputs.undecided != ''
+    runs-on: windows-2022
+    timeout-minutes: 40
+    outputs:
+      not-needed: ${{ steps.probe.outputs.not-needed }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          path: lichii-build
+      - name: Get the release
+        shell: bash
+        run: |
+          git init --quiet .
+          lichii-build/stack.sh fetch '${{ needs.check.outputs.base }}'
+          git checkout --quiet --detach refs/stack/base
+      - uses: ./.github/actions/toolchain
+      # Toffee's own script looks for it in the repository of the run, and this fork has no copy.
+      - name: Download Toffee's static Qt
+        run: |
+          $release = "qt-static-$((Get-Content toolchain.json -Raw | ConvertFrom-Json).qt.version)"
+          gh release download $release --repo $env:UPSTREAM --dir "$env:RUNNER_TEMP\qt"
+          if ($LASTEXITCODE -ne 0) { throw "Toffee has no $release." }
+          "TOFFEE_RELEASE_DIR=$env:RUNNER_TEMP\qt" >> $env:GITHUB_ENV
+      - name: Unpack it
+        run: ./tools/fetch-qt-static.ps1 -Prefix D:\qt-static
+      - name: Run the tests of the changes against it
+        id: probe
+        env:
+          UNDECIDED: ${{ needs.check.outputs.undecided }}
+        run: |
+          $notNeeded = @(./lichii-build/probe/probe.ps1 -Undecided ($env:UNDECIDED -split '\r?\n') -QtPrefixPath D:\qt-static)
+          "not-needed=$($notNeeded -join ' ')" >> $env:GITHUB_OUTPUT
+
+  assemble:
+    name: Put the changes on top
+    needs: [check, probe]
+    # Runs without the probe, too, when no change needs one.
+    if: ${{ !cancelled() && needs.check.outputs.build == 'true' && (needs.probe.result == 'success' || needs.probe.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          path: lichii-build
+      - name: Assemble
+        env:
+          BASE: ${{ needs.check.outputs.base }}
+          KEY: ${{ needs.check.outputs.key }}
+          PREVIOUS: ${{ needs.check.outputs.previous }}
+          NOT_NEEDED: ${{ needs.probe.outputs.not-needed }}
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git init --quiet .
+          lichii-build/stack.sh fetch "$BASE"
+          # A branch that moved in the last minutes would not be what was checked.
+          if [[ $(lichii-build/stack.sh key) != "$KEY" ]]; then echo '::error::A change moved during the run. Start it again.'; exit 1; fi
+          mkdir out
+          # shellcheck disable=SC2086
+          lichii-build/stack.sh assemble $NOT_NEEDED > out/changes.txt
+          cat out/changes.txt
+          # The end of this branch. It fails, because somebody has to switch back.
+          if ! grep -q ' merged$' out/changes.txt; then
+            echo "::error::$BASE contains or solves everything in stack.txt. Use the official release and disable this workflow."
+            exit 1
+          fi
+          if [[ -n $PREVIOUS ]]; then previous=$(gh release view "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --json body --jq .body); fi
+          BODY=${previous:-} lichii-build/notes.sh out/changes.txt > out/notes.md
+          cat out/notes.md >> "$GITHUB_STEP_SUMMARY"
+          git bundle create out/toffee.bundle HEAD "refs/tags/$BASE"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: source
+          path: out
+          if-no-files-found: error
+          retention-days: 1
+
+  # From here on it is Toffee's own build (.github/workflows/build.yml), with the same steps.
+  firmware:
+    name: Firmware (ESP32-C5)
+    needs: assemble
+    if: ${{ !cancelled() && needs.assemble.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: source
+          path: lichii-source
+      - name: Unpack the source
+        shell: bash
+        run: |
+          git init --quiet .
+          git fetch --quiet lichii-source/toffee.bundle HEAD 'refs/tags/*:refs/tags/*'
+          git checkout --quiet --detach FETCH_HEAD
+      - uses: ./.github/actions/firmware
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: firmware
+          path: firmware-out
+          if-no-files-found: error
+          retention-days: 1
+
+  app:
+    name: Toffee (Windows)
+    needs: [check, firmware]
+    if: ${{ !cancelled() && needs.firmware.result == 'success' }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: source
+          path: lichii-source
+      - name: Unpack the source
+        shell: bash
+        run: |
+          git init --quiet .
+          git fetch --quiet lichii-source/toffee.bundle HEAD 'refs/tags/*:refs/tags/*'
+          git checkout --quiet --detach FETCH_HEAD
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: firmware
+          path: firmware-out
+      # Toffee's own script looks for it in the repository of the run, and this fork has no copy.
+      - name: Download Toffee's static Qt
+        run: |
+          $release = "qt-static-$((Get-Content toolchain.json -Raw | ConvertFrom-Json).qt.version)"
+          gh release download $release --repo $env:UPSTREAM --dir "$env:RUNNER_TEMP\qt"
+          if ($LASTEXITCODE -ne 0) { throw "Toffee has no $release." }
+          "TOFFEE_RELEASE_DIR=$env:RUNNER_TEMP\qt" >> $env:GITHUB_ENV
+      # Builds with -Test, so a failing test stops it here.
+      - uses: ./.github/actions/windows-app
+        with:
+          version: ${{ needs.check.outputs.version }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: toffee-windows
+          path: |
+            dist/Toffee.exe
+            dist/toffee-cli.exe
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: toffee-firmware
+          path: build/firmware-app
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish pre-release
+    needs: [check, app]
+    if: ${{ !cancelled() && needs.app.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: source
+          path: lichii-source
+      - name: Unpack the source
+        shell: bash
+        run: |
+          git init --quiet .
+          git fetch --quiet lichii-source/toffee.bundle HEAD 'refs/tags/*:refs/tags/*'
+          git checkout --quiet --detach FETCH_HEAD
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: toffee-windows
+          path: release/app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: toffee-firmware
+          path: release/firmware
+      - name: Package
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          mkdir release/assets
+          cp release/app/Toffee.exe "release/assets/toffee-$VERSION-windows-x64.exe"
+          cp release/app/toffee-cli.exe "release/assets/toffee-cli-$VERSION-windows-x64.exe"
+          (cd release/firmware && zip -qr "../assets/toffee-$VERSION-firmware.zip" .)
+          (cd release/assets && sha256sum *.zip *.exe > SHA256SUMS.txt)
+      - name: Publish
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # The tag holds the source as one commit. Without the workflows: the token of a run may not
+          # push those, and they would have no use there.
+          export GIT_INDEX_FILE="$RUNNER_TEMP/index"
+          git read-tree HEAD
+          git rm -r --cached --quiet --ignore-unmatch .github/workflows
+          source=$(git commit-tree "$(git write-tree)" -F lichii-source/notes.md)
+          unset GIT_INDEX_FILE
+          gh auth setup-git
+          # Replaces the tag of a run that ended between these two commands.
+          git push --quiet "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "+$source:refs/tags/$VERSION"
+          gh release create "$VERSION" release/assets/* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "Toffee $VERSION" --notes-file lichii-source/notes.md
