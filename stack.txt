@@ -11,3 +11,4 @@
 17                 # mu-law audio and a deeper buffer in the bridge
 20    tests/dsu_motion_test.cpp    # motion on the axes DSU clients read
 19                 # battery and rumble over DSU
+limit-sudden-pictures    # no picture so large that the sound breaks off
