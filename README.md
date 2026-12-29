@@ -1,6 +1,6 @@
 # Toffee builds for lichii-wiiu-gamepad
 
-This branch builds [Toffee](https://github.com/Gavwalsh15/toffee_wiiu) with changes that are not in a Toffee release yet, for [lichii-wiiu-gamepad](https://github.com/Mendeln00/lichii-wiiu-gamepad). The builds are pre-releases of this fork, named after the release they start from: `v0.2.2-lichii.1`. For anything else, use the official releases.
+This branch builds [Toffee](https://github.com/Gavwalsh15/toffee_wiiu) with changes that are not in a Toffee release yet, for [lichii-wiiu-gamepad](https://github.com/Mendeln00/lichii-wiiu-gamepad). The builds are pre-releases of this fork, named after the release they start from: `v3.0.0-lichii.1`. For anything else, use the official releases.
 
 ## How it works
 

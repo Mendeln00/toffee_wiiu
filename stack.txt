@@ -6,9 +6,5 @@
 # A change falls out on its own once the release contains it. A test after the name decides for a
 # change that Toffee may solve in another way: if the plain release passes it, the change is left out.
 
-15                 # picture errors that build up until the next IDR
-16                 # audio chunks in the order they were captured
-17                 # mu-law audio and a deeper buffer in the bridge
-20    tests/dsu_motion_test.cpp    # motion on the axes DSU clients read
-19                 # battery and rumble over DSU
-limit-sudden-pictures    # no picture so large that the sound breaks off
+24                 # the choice of the C5-Zero's antenna reaches the bridge
+25                 # a request for an IDR is not lost while another one is on its way
