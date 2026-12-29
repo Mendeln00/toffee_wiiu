@@ -8,3 +8,4 @@
 
 24                 # the choice of the C5-Zero's antenna reaches the bridge
 25                 # a request for an IDR is not lost while another one is on its way
+26                 # brightness and rumble can be changed while toffee-cli streams
